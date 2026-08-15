@@ -8,7 +8,7 @@ A small Streamlit RAG chatbot for the Coforge India HR-policy PDFs.
 2. Install dependencies: `pip install -r requirements.txt`
 3. Copy `.env.example` to `.env` and set `OPENAI_API_KEY`.
 4. Put only India-policy PDFs in `data/policies/`.
-5. Build the local vector store: `python ingest.py`
+5. Build the local Qdrant vector database: `python ingest.py`
 6. Run the UI: `streamlit run app.py`
 
 ## Test without Streamlit
@@ -22,7 +22,7 @@ The first question is searched only in the Notice Period Policy. The second is s
 
 ## Design
 
-- `ingest.py` extracts PDF text, chunks it, embeds it, and rebuilds the local vector store.
+- `ingest.py` extracts PDF text, chunks it, embeds it, and rebuilds a local Qdrant collection.
 - `policy_router.py` detects an explicitly named policy.
 - `rag_chain.py` retrieves policy chunks and produces a grounded answer.
 - `app.py` provides the Streamlit chat UI.

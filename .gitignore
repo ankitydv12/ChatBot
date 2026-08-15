@@ -3,6 +3,7 @@ myenv312/
 __pycache__/
 .streamlit/
 chroma_db/
+qdrant_db/
 policy_index.json
 vector_store.json
 streamlit_log.txt

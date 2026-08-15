@@ -18,11 +18,14 @@ load_dotenv(dotenv_path=Path(__file__).resolve().parent / ".env")
 from langchain_community.document_loaders import PyMuPDFLoader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_openai import OpenAIEmbeddings
+from qdrant_client import QdrantClient, models
 
 PROJECT_DIR = Path(__file__).resolve().parent
 POLICIES_DIR = PROJECT_DIR / "data" / "policies"
 POLICY_INDEX_PATH = PROJECT_DIR / "policy_index.json"
 VECTOR_STORE_PATH = PROJECT_DIR / "vector_store.json"
+QDRANT_PATH = PROJECT_DIR / "qdrant_db"
+COLLECTION_NAME = "coforge_hr_policies"
 CHUNK_SIZE = 1050
 CHUNK_OVERLAP = 180
 
@@ -86,21 +89,34 @@ def build_vectorstore():
     chunks = splitter.split_documents(all_docs)
     print(f"\nTotal chunks: {len(chunks)}")
 
-    print("Embedding and persisting vectors locally...")
+    print("Embedding and storing vectors in local Qdrant...")
     embeddings = OpenAIEmbeddings(model="text-embedding-3-small")
     vectors = embeddings.embed_documents([chunk.page_content for chunk in chunks])
-    records = [
-        {
-            "page_content": chunk.page_content,
-            "metadata": chunk.metadata,
-            "embedding": vector,
-        }
-        for chunk, vector in zip(chunks, vectors)
+    client = QdrantClient(path=str(QDRANT_PATH))
+    if client.collection_exists(COLLECTION_NAME):
+        client.delete_collection(COLLECTION_NAME)
+    client.create_collection(
+        collection_name=COLLECTION_NAME,
+        vectors_config=models.VectorParams(
+            size=len(vectors[0]), distance=models.Distance.COSINE
+        ),
+    )
+    points = [
+        models.PointStruct(
+            id=index,
+            vector=vector,
+            payload={"page_content": chunk.page_content, **chunk.metadata},
+        )
+        for index, (chunk, vector) in enumerate(zip(chunks, vectors))
     ]
-    temp_path = VECTOR_STORE_PATH.with_suffix(".tmp")
-    temp_path.write_text(json.dumps(records), encoding="utf-8")
-    temp_path.replace(VECTOR_STORE_PATH)
-    print(f"Done. Vector store persisted at '{VECTOR_STORE_PATH}'.")
+    batch_size = 64
+    for start in range(0, len(points), batch_size):
+        client.upsert(
+            collection_name=COLLECTION_NAME,
+            points=points[start : start + batch_size],
+            wait=True,
+        )
+    print(f"Done. Qdrant collection persisted at '{QDRANT_PATH}'.")
 
     policy_names = sorted({doc.metadata["policy_name"] for doc in chunks})
     POLICY_INDEX_PATH.write_text(json.dumps(policy_names, indent=2), encoding="utf-8")
@@ -108,7 +124,7 @@ def build_vectorstore():
     for name in policy_names:
         print(f"  - {name}")
 
-    return records
+    return client
 
 
 if __name__ == "__main__":

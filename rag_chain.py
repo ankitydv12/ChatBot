@@ -7,13 +7,13 @@ app.py just passes the history list in, nothing extra to manage.
 
 import json
 import os
-from math import sqrt
 from pathlib import Path
 from dotenv import load_dotenv
 load_dotenv(dotenv_path=Path(__file__).resolve().parent / ".env")
 
 from langchain_openai import ChatOpenAI, OpenAIEmbeddings
 from langchain_core.documents import Document
+from qdrant_client import QdrantClient, models
 from langchain_core.messages import SystemMessage, HumanMessage
 
 from policy_router import detect_policy
@@ -21,7 +21,8 @@ from policy_router import detect_policy
 PROJECT_DIR = Path(__file__).resolve().parent
 POLICIES_DIR = PROJECT_DIR / "data" / "policies"
 POLICY_INDEX_PATH = PROJECT_DIR / "policy_index.json"
-VECTOR_STORE_PATH = PROJECT_DIR / "vector_store.json"
+QDRANT_PATH = PROJECT_DIR / "qdrant_db"
+COLLECTION_NAME = "coforge_hr_policies"
 HISTORY_WINDOW = 6
 NOT_FOUND_RESPONSE = (
     "I couldn't find this in the available policy documents. "
@@ -51,8 +52,12 @@ def get_known_policies() -> list[str]:
 def validate_configuration() -> None:
     if not os.getenv("OPENAI_API_KEY"):
         raise RuntimeError("OPENAI_API_KEY is missing. Add it to the .env file.")
-    if not VECTOR_STORE_PATH.exists():
-        raise RuntimeError("Vector store not found. Run 'python ingest.py' first.")
+    client = QdrantClient(path=str(QDRANT_PATH))
+    try:
+        if not client.collection_exists(COLLECTION_NAME):
+            raise RuntimeError("Vector store not found. Run 'python ingest.py' first.")
+    finally:
+        client.close()
 
 
 def _format_history(chat_history: list[dict]) -> str:
@@ -79,42 +84,37 @@ def reformulate_query(query: str, chat_history: list[dict]) -> str:
     return response.content.strip()
 
 
-def _cosine_similarity(first: list[float], second: list[float]) -> float:
-    numerator = sum(a * b for a, b in zip(first, second))
-    first_norm = sqrt(sum(value * value for value in first))
-    second_norm = sqrt(sum(value * value for value in second))
-    return numerator / (first_norm * second_norm) if first_norm and second_norm else 0.0
-
-
-def _load_records() -> list[dict]:
-    try:
-        records = json.loads(VECTOR_STORE_PATH.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as error:
-        raise RuntimeError("Vector store is invalid. Run 'python ingest.py' again.") from error
-    if not isinstance(records, list):
-        raise RuntimeError("Vector store is invalid. Run 'python ingest.py' again.")
-    return records
-
-
 def retrieve_chunks(standalone_query: str, known_policies: list[str]):
     detected_policy = detect_policy(standalone_query, known_policies)
-    records = _load_records()
-    if detected_policy:
-        records = [
-            record for record in records
-            if record.get("metadata", {}).get("policy_name") == detected_policy
-        ]
-
     query_embedding = _embeddings.embed_query(standalone_query)
-    ranked = sorted(
-        records,
-        key=lambda record: _cosine_similarity(query_embedding, record["embedding"]),
-        reverse=True,
-    )
     limit = 4 if detected_policy else 6
+    query_filter = None
+    if detected_policy:
+        query_filter = models.Filter(
+            must=[
+                models.FieldCondition(
+                    key="policy_name",
+                    match=models.MatchValue(value=detected_policy),
+                )
+            ]
+        )
+    client = QdrantClient(path=str(QDRANT_PATH))
+    try:
+        response = client.query_points(
+            collection_name=COLLECTION_NAME,
+            query=query_embedding,
+            query_filter=query_filter,
+            limit=limit,
+            with_payload=True,
+        )
+    finally:
+        client.close()
     chunks = [
-        Document(page_content=record["page_content"], metadata=record["metadata"])
-        for record in ranked[:limit]
+        Document(
+            page_content=point.payload["page_content"],
+            metadata={key: value for key, value in point.payload.items() if key != "page_content"},
+        )
+        for point in response.points
     ]
     return chunks, detected_policy
 
