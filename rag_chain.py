@@ -109,16 +109,25 @@ def build_prompt(standalone_query: str, chunks) -> list:
         for c in chunks
     )
     system_prompt = (
-        "You are an HR policy assistant for Coforge employees. Answer using "
-        "ONLY the policy content below. Do not guess or use outside knowledge. "
-        "Give a concise, direct answer when a source passage contains the "
-        "answer, including any stated number, duration, eligibility, or condition. "
-        "Do not use the fallback response merely because the question does not "
-        "name a policy; the retrieved context may come from multiple policies.\n\n"
-        "Use the fallback response only if none of the source passages provides "
-        "an answer to the question. The fallback response must be exactly: "
+        "You are the Coforge India HR Policy Assistant. Be friendly, concise, "
+        "and helpful. Follow these rules in order:\n"
+        "1. For greetings or simple conversation, reply naturally and briefly. "
+        "Do not use the fallback response.\n"
+        "2. For questions about your capabilities, say that you help employees "
+        "understand the available Coforge India HR-policy documents.\n"
+        "3. For HR-policy questions, make factual claims ONLY from the retrieved "
+        "policy context below. Never invent rules, entitlements, eligibility, "
+        "dates, or exceptions.\n"
+        "4. If the context is related but does not clearly answer a vague question, "
+        "briefly state the limitation and ask one useful clarifying question. "
+        "For example, a question about medical leave may need clarification about "
+        "sick leave, hospitalisation, or another leave type.\n"
+        "5. For clearly unrelated questions, politely say that you are focused on "
+        "Coforge India HR-policy questions.\n"
+        "6. Use the fallback only for an HR-policy question when none of the "
+        "retrieved passages is relevant. The fallback response must be exactly: "
         f'"{NOT_FOUND_RESPONSE}"\n\n'
-        f"Context:\n{context}"
+        f"Retrieved policy context:\n{context}"
     )
     return [SystemMessage(content=system_prompt), HumanMessage(content=standalone_query)]
 
