@@ -7,6 +7,7 @@ app.py just passes the history list in, nothing extra to manage.
 
 import json
 import os
+from math import sqrt
 from pathlib import Path
 from dotenv import load_dotenv
 load_dotenv(dotenv_path=Path(__file__).resolve().parent / ".env")
@@ -24,6 +25,9 @@ POLICY_INDEX_PATH = PROJECT_DIR / "policy_index.json"
 QDRANT_PATH = PROJECT_DIR / "qdrant_db"
 COLLECTION_NAME = "coforge_hr_policies"
 HISTORY_WINDOW = 6
+GLOBAL_RETRIEVAL_COUNT = 6
+MMR_CANDIDATE_COUNT = 18
+MMR_LAMBDA = 0.7
 NOT_FOUND_RESPONSE = (
     "I couldn't find this in the available policy documents. "
     "Please check with HR for confirmation."
@@ -84,10 +88,49 @@ def reformulate_query(query: str, chat_history: list[dict]) -> str:
     return response.content.strip()
 
 
+def _cosine_similarity(first: list[float], second: list[float]) -> float:
+    numerator = sum(a * b for a, b in zip(first, second))
+    first_norm = sqrt(sum(value * value for value in first))
+    second_norm = sqrt(sum(value * value for value in second))
+    return numerator / (first_norm * second_norm) if first_norm and second_norm else 0.0
+
+
+def _point_vector(point) -> list[float]:
+    """Return Qdrant's unnamed vector, supporting either client response shape."""
+    vector = point.vector
+    if isinstance(vector, dict):
+        return next(iter(vector.values()))
+    return vector
+
+
+def _mmr_select(points, limit: int):
+    """Keep relevant Qdrant results while reducing overlapping policy chunks."""
+    if len(points) <= limit:
+        return points
+
+    selected = [points[0]]
+    remaining = list(points[1:])
+
+    while remaining and len(selected) < limit:
+        def mmr_score(candidate):
+            relevance = candidate.score
+            redundancy = max(
+                _cosine_similarity(_point_vector(candidate), _point_vector(chosen))
+                for chosen in selected
+            )
+            return MMR_LAMBDA * relevance - (1 - MMR_LAMBDA) * redundancy
+
+        best = max(remaining, key=mmr_score)
+        selected.append(best)
+        remaining.remove(best)
+
+    return selected
+
+
 def retrieve_chunks(standalone_query: str, known_policies: list[str]):
     detected_policy = detect_policy(standalone_query, known_policies)
     query_embedding = _embeddings.embed_query(standalone_query)
-    limit = 4 if detected_policy else 6
+    limit = 4 if detected_policy else GLOBAL_RETRIEVAL_COUNT
     query_filter = None
     if detected_policy:
         query_filter = models.Filter(
@@ -104,17 +147,19 @@ def retrieve_chunks(standalone_query: str, known_policies: list[str]):
             collection_name=COLLECTION_NAME,
             query=query_embedding,
             query_filter=query_filter,
-            limit=limit,
+            limit=limit if detected_policy else MMR_CANDIDATE_COUNT,
             with_payload=True,
+            with_vectors=not detected_policy,
         )
     finally:
         client.close()
+    points = response.points if detected_policy else _mmr_select(response.points, limit)
     chunks = [
         Document(
             page_content=point.payload["page_content"],
             metadata={key: value for key, value in point.payload.items() if key != "page_content"},
         )
-        for point in response.points
+        for point in points
     ]
     return chunks, detected_policy
 
