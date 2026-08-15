@@ -7,4 +7,4 @@ pymupdf==1.28.2
 rapidfuzz==3.14.5
 python-dotenv==1.2.2
 tiktoken==0.13.0
-qdrant-client==1.19.0
+faiss-cpu==1.15.0

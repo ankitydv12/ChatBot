@@ -4,6 +4,7 @@ __pycache__/
 .streamlit/
 chroma_db/
 qdrant_db/
+faiss_index/
 policy_index.json
 vector_store.json
 streamlit_log.txt

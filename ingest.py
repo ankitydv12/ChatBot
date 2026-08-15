@@ -10,6 +10,7 @@ Run:
 
 import json
 import re
+import shutil
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -18,14 +19,12 @@ load_dotenv(dotenv_path=Path(__file__).resolve().parent / ".env")
 from langchain_community.document_loaders import PyMuPDFLoader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_openai import OpenAIEmbeddings
-from qdrant_client import QdrantClient, models
+from langchain_community.vectorstores import FAISS
 
 PROJECT_DIR = Path(__file__).resolve().parent
 POLICIES_DIR = PROJECT_DIR / "data" / "policies"
 POLICY_INDEX_PATH = PROJECT_DIR / "policy_index.json"
-VECTOR_STORE_PATH = PROJECT_DIR / "vector_store.json"
-QDRANT_PATH = PROJECT_DIR / "qdrant_db"
-COLLECTION_NAME = "coforge_hr_policies"
+FAISS_PATH = PROJECT_DIR / "faiss_index"
 CHUNK_SIZE = 1050
 CHUNK_OVERLAP = 180
 
@@ -89,34 +88,13 @@ def build_vectorstore():
     chunks = splitter.split_documents(all_docs)
     print(f"\nTotal chunks: {len(chunks)}")
 
-    print("Embedding and storing vectors in local Qdrant...")
+    print("Embedding and building the local FAISS index...")
     embeddings = OpenAIEmbeddings(model="text-embedding-3-small")
-    vectors = embeddings.embed_documents([chunk.page_content for chunk in chunks])
-    client = QdrantClient(path=str(QDRANT_PATH))
-    if client.collection_exists(COLLECTION_NAME):
-        client.delete_collection(COLLECTION_NAME)
-    client.create_collection(
-        collection_name=COLLECTION_NAME,
-        vectors_config=models.VectorParams(
-            size=len(vectors[0]), distance=models.Distance.COSINE
-        ),
-    )
-    points = [
-        models.PointStruct(
-            id=index,
-            vector=vector,
-            payload={"page_content": chunk.page_content, **chunk.metadata},
-        )
-        for index, (chunk, vector) in enumerate(zip(chunks, vectors))
-    ]
-    batch_size = 64
-    for start in range(0, len(points), batch_size):
-        client.upsert(
-            collection_name=COLLECTION_NAME,
-            points=points[start : start + batch_size],
-            wait=True,
-        )
-    print(f"Done. Qdrant collection persisted at '{QDRANT_PATH}'.")
+    vectorstore = FAISS.from_documents(chunks, embeddings)
+    if FAISS_PATH.exists():
+        shutil.rmtree(FAISS_PATH)
+    vectorstore.save_local(str(FAISS_PATH))
+    print(f"Done. FAISS index persisted at '{FAISS_PATH}'.")
 
     policy_names = sorted({doc.metadata["policy_name"] for doc in chunks})
     POLICY_INDEX_PATH.write_text(json.dumps(policy_names, indent=2), encoding="utf-8")
@@ -124,7 +102,7 @@ def build_vectorstore():
     for name in policy_names:
         print(f"  - {name}")
 
-    return client
+    return vectorstore
 
 
 if __name__ == "__main__":
