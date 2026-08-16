@@ -23,7 +23,6 @@ from langchain_community.vectorstores import FAISS
 
 PROJECT_DIR = Path(__file__).resolve().parent
 POLICIES_DIR = PROJECT_DIR / "data" / "policies"
-POLICY_INDEX_PATH = PROJECT_DIR / "policy_index.json"
 FAISS_PATH = PROJECT_DIR / "faiss_index"
 CHUNK_SIZE = 1050
 CHUNK_OVERLAP = 180
@@ -95,13 +94,6 @@ def build_vectorstore():
         shutil.rmtree(FAISS_PATH)
     vectorstore.save_local(str(FAISS_PATH))
     print(f"Done. FAISS index persisted at '{FAISS_PATH}'.")
-
-    policy_names = sorted({doc.metadata["policy_name"] for doc in chunks})
-    POLICY_INDEX_PATH.write_text(json.dumps(policy_names, indent=2), encoding="utf-8")
-    print("\nKnown policies indexed:")
-    for name in policy_names:
-        print(f"  - {name}")
-
     return vectorstore
 
 

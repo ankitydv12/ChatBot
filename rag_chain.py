@@ -182,7 +182,6 @@ def retrieve_chunks(standalone_query: str, known_policies: list[str]):
             standalone_query, k=FILTERED_K, filter={"policy_name": detected_policy}
         )
         print(len(chunks), "chunks retrieved for policy", detected_policy)
-        print(chunks[0].page_content)
     else:
         print("No specific policy detected; using global retrieval.")
         chunks = vectorstore.max_marginal_relevance_search(
@@ -247,9 +246,7 @@ def get_answer(query: str, chat_history: list[dict]) -> tuple[str, str | None]:
         return NOT_FOUND_RESPONSE, detected_policy
 
     context = build_context(chunks)
-    print("context length:", len(context))
-    print(context)
-    print("standalone query:", standalone_query)
+    
 
     answer = _answer_chain.invoke({"context": context, "query": standalone_query})
     

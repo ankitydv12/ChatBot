@@ -8,3 +8,4 @@ faiss_index/
 policy_index.json
 vector_store.json
 streamlit_log.txt
+myenv
