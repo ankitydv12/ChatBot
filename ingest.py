@@ -1,12 +1,4 @@
-"""
-ingest.py
----------
-Loads policy PDFs, strips boilerplate pages, chunks, embeds, and
-persists to a local Chroma vector store.
 
-Run:
-    python ingest.py
-"""
 
 import json
 import re

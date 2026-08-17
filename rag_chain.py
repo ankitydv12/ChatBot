@@ -1,11 +1,3 @@
-"""
-rag_chain.py
-------------
-Core RAG logic using a local FAISS vector store, with a history-aware
-intent classification step that keeps the assistant scoped to:
-greetings, Coforge company info, and HR policy Q&A. Anything outside
-that scope gets a fixed decline response — no LLM improvisation.
-"""
 
 import os
 from pathlib import Path
@@ -169,7 +161,7 @@ def reformulate_query(query: str, chat_history: list[dict]) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Retrieval (unchanged logic, used only for POLICY intent)
+# Retrieval ( used only for POLICY intent)
 # ---------------------------------------------------------------------------
 
 def retrieve_chunks(standalone_query: str, known_policies: list[str]):

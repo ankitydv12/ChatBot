@@ -1,14 +1,3 @@
-"""
-cli_test.py
------------
-Runs the RAG backend directly from the command line, with no Streamlit,
-no browser, no web server involved at all. This isolates whether issues
-are in the RAG logic itself (rag_chain.py / policy_router.py) versus
-something in how Streamlit serves the app.
-
-Run:
-    python cli_test.py
-"""
 
 from rag_chain import get_answer, get_known_policies
 

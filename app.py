@@ -1,12 +1,4 @@
-"""
-app.py
-------
-Simple Streamlit chat UI. Memory is handled internally by rag_chain.py —
-this file just keeps the message list and displays it.
 
-Run:
-    streamlit run app.py
-"""
 
 import streamlit as st
 from rag_chain import get_answer, get_known_policies
